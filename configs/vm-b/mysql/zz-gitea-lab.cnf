@@ -1,0 +1,4 @@
+# gitea-ops-lab: allow VM-A (192.168.249.10) to connect over the LAN
+# overrides bind-address = 127.0.0.1 in mysqld.cnf
+[mysqld]
+bind-address = 127.0.0.1,192.168.249.20

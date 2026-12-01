@@ -1,0 +1,8 @@
+/var/log/gitea-check.log {
+    monthly
+    rotate 6
+    compress
+    missingok
+    notifempty
+    su root root
+}

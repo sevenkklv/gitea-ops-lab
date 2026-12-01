@@ -1,0 +1,2 @@
+# 本仓库的文件都在 Linux 上使用：所有文本文件一律保持 LF 换行，Windows 上检出也不转成 CRLF
+* text=auto eol=lf

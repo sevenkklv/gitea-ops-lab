@@ -1,0 +1,2 @@
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+@reboot root sleep 120; /usr/local/sbin/gitea-check.sh >> /var/log/gitea-check.log 2>&1

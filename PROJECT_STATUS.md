@@ -39,7 +39,7 @@
 
 - 实际使用过：文件与目录命令、`>`／`>>`、`chmod`／`chown`／`chgrp`、`systemctl status`、`ip`、`ss`、`journalctl`、`ip route`、`resolvectl`、Netplan（`generate`／`try`）、`ping`
 - 两台 VM 由 DHCP 改为静态 IP（VM-B 曾出现 DHCP 地址变化），重启后保持；双向 ping 0% 丢包
-- 缺口：大纲要求的“双机架构与网络说明”未单独成文（架构已写入 README 与部署文档）；Netplan 配置未入库
+- 缺口：计划中的“双机架构与网络说明”未单独成文（架构已写入 README 与部署文档）；Netplan 配置未入库
 
 ### 02｜MySQL（10-10～10-13）
 
@@ -115,8 +115,7 @@
 - Redis：密码经 `command` 传入，`docker inspect` 可见；持久化关闭未用 `CONFIG GET` 核对
 - 备份：机外副本手动复制，且与 VM 在同一块物理硬盘；脚本里 mysql 密码在命令行参数中
 - 监控：Grafana 规则、联系点、仪表盘未导出入库；只有一条告警；监控与被监控同在 VM-A；Grafana 走 HTTP，9100 对局域网开放
-- VM-B 防火墙状态未检查；VM-A `chronyd` 时间同步失败（对时流量受宿主机网络环境影响），未处理
-- 宿主机内存紧张：开 VM 时关闭不用的大程序，用 `sudo poweroff` 关机，不挂起
+- VM-B 防火墙状态未检查
 - 证书到期：`gitea.crt` 约 2027-10-19，CA 2036-10-16（巡检脚本会检查）
 
 ---

@@ -9,7 +9,7 @@
 
 ## 1. 方式与范围
 
-按 2026-10-26 修订后的大纲 4.5，恢复验证分两步：本单元为原地恢复；干净环境（未运行过本服务的机器）恢复并入阶段 6 重建。
+按项目计划，恢复验证分两步：本单元为原地恢复；干净环境（未运行过本服务的机器）恢复并入阶段 6 重建。
 
 - 保留：两台 VM 的系统与已安装软件（Docker Engine、Compose 插件、Nginx、MySQL Server）
 - 删除并由备份或仓库恢复：MySQL `gitea` 库与 `'gitea'@'192.168.249.10'` 账号；VM-A 的两个容器、Compose 网络、两个镜像、`/opt/gitea`、`/etc/nginx/ssl`、Nginx 站点配置及 `sites-enabled` 链接、`~/lab-ca`；两台 VM 内的 `~/backup`（保证恢复只用宿主机副本，也一并清除 05-1 弃用的 `*-0113.*`）
@@ -77,13 +77,11 @@ sed "s/__GITEA_DB_PASSWORD__/<.env 中 GITEA_DB_PASSWD 的值>/" ~/02-3-gitea-db
 
 ## 5. 恢复中的问题与处理
 
-1. **scp 推送写错参数位置**：`zheng@192.168.249.10:` 前缀加在 Windows 路径前，scp 去 VM-A 上找 `D:/Backups/...`，报 `No such file or directory`。前缀标记的是远程一端，推送时应为 `scp 本机路径 zheng@IP:远程目录`
-2. **站点链接建成硬链接**：漏写 `-s`，`ln` 建出硬链接（Nginx 可用，但与惯例和 03-3 不一致，且看不出指向）。删除后用 `ln -s` 重建，`ls -l` 显示 `gitea -> /etc/nginx/sites-available/gitea`
-3. **恢复后 Git 客户端认证失败**：首次 clone 报 `remote: Failed to authenticate user`，Gitea 日志为 `Failed to verify user: user does not exist [uid: 0, name: OAUTH_USER]`。Windows 凭据管理器中保存的是 Gitea 发给 Git Credential Manager 的 OAuth 令牌（`cmdkey` 中为 `git:https://refresh_token.192.168.249.10`），不是用户密码。
+1. **恢复后 Git 客户端认证失败**：首次 clone 报 `remote: Failed to authenticate user`，Gitea 日志为 `Failed to verify user: user does not exist [uid: 0, name: OAUTH_USER]`。Windows 凭据管理器中保存的是 Gitea 发给 Git Credential Manager 的 OAuth 令牌（`cmdkey` 中为 `git:https://refresh_token.192.168.249.10`），不是用户密码。
    - 推断原因（未进一步验证）：05-1 备份后的 push 更新过令牌状态，恢复后的数据库退回备份时刻，不再接受客户端手中较新的令牌
    - 处理：`cmdkey /delete:git:https://refresh_token.192.168.249.10` 后重新 clone 并重新授权
    - 结论：**恢复到过去的时间点后，备份之后签发给客户端的令牌可能失效，客户端需要重新登录**；这是回到旧时间点的正常结果，不是备份缺陷
-4. 启动 VM-A 时出现 GRUB 启动菜单（推测因关机/快照被识别为非正常关机），选默认 `Ubuntu` 继续；VMware 中释放鼠标键盘用 `Ctrl + Alt`
+2. 启动 VM-A 时出现 GRUB 启动菜单（推测因关机/快照被识别为非正常关机），选默认 `Ubuntu` 继续；VMware 中释放鼠标键盘用 `Ctrl + Alt`
 
 ## 6. 耗时（实验测量）
 
@@ -100,7 +98,7 @@ sed "s/__GITEA_DB_PASSWORD__/<.env 中 GITEA_DB_PASSWD 的值>/" ~/02-3-gitea-db
 | 20:44:16 | 首次 clone 认证失败 | Gitea 日志 |
 | 约 21:10 | 恢复后 push 成功 | 用户报告（按 21:10 理解） |
 
-- **数据与配置恢复到服务启动：约 45 分钟**（03:57 → 04:42）。期间包含硬链接返工等中断，不是熟练操作的纯执行时间
+- **数据与配置恢复到服务启动：约 45 分钟**（03:57 → 04:42）。期间包含中途返工等中断，不是熟练操作的纯执行时间
 - **业务核对与 push**：起点未记录；从首次 clone 失败到 push 成功约 26 分钟（含凭据问题处理）
 - 以上为个人实验环境下的一次测量，不代表生产恢复时间目标（RTO）
 

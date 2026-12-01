@@ -5,7 +5,7 @@
 - 访问端：Windows 宿主机（VMware NAT 中为 192.168.249.1），Chrome、Edge
 - 以下输出均为实际操作结果的节选。“已确认”表示实际操作并核对了结果，本文未保留原始输出
 
-本单元处理 03-4 留下的三项问题：WebSocket 握手失败、Gitea 记录不到真实访问者 IP、大纲 4.1 中尚未验证的业务项。
+本单元处理 03-4 留下的三项问题：WebSocket 握手失败、Gitea 记录不到真实访问者 IP、业务验收中尚未验证的项目。
 
 ## 1. WebSocket 握手失败
 
@@ -93,7 +93,6 @@ compose `environment` 增加一行（仓库 `configs/vm-a/gitea/compose.yaml` �
 
 实际遇到的问题：
 
-- 先执行 `docker compose restart gitea`：未加 sudo 报 `permission denied ... docker.sock`；加 sudo 后报 `no such service: gitea`。`docker compose` 子命令使用**服务名**（compose 中 `services:` 下的 `server`），`docker` 子命令使用**容器名**（`container_name: gitea`）
 - `restart` 只重启现有容器，不会读取 compose 中新增的环境变量；环境变量在创建容器时写入，需要用 `up -d` 让 Compose 比对配置并重建
 
 ### 验证
@@ -113,7 +112,7 @@ compose `environment` 增加一行（仓库 `configs/vm-a/gitea/compose.yaml` �
 
 **复现风险**：网关地址由 Docker 从地址池自动分配。网络被删除重建（如阶段 6 从零重建）后可能变化，表现为 Gitea 日志来源又变回网关地址。重建后需用 `docker network inspect` 核对，必要时同步修改此项。
 
-## 3. 大纲 4.1 业务验收补项
+## 3. 业务验收补项
 
 03-4 已完成：私有仓库 HTTPS clone / commit / push / pull，未登录访问私有仓库不可见，两台主机同时重启后数据保留。本单元补充：
 

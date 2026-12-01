@@ -4,7 +4,7 @@
 - 环境：VM-A `gitea-app-01`（192.168.249.10）、VM-B `gitea-db-01`（192.168.249.20），Ubuntu Server 26.04.1 LTS
 - “已确认”表示实际操作并核对了结果；带输出的证据来自截图
 
-本单元部署 node_exporter + Prometheus + Grafana，采集两台 VM 的关键指标，配置一条 Grafana 告警和一个邮件联系点，真实触发一次故障，确认收到告警邮件，再恢复并收到恢复邮件（大纲 4.4）。不部署独立的 Alertmanager，Shell 脚本不负责发通知。
+本单元部署 node_exporter + Prometheus + Grafana，采集两台 VM 的关键指标，配置一条 Grafana 告警和一个邮件联系点，真实触发一次故障，确认收到告警邮件，再恢复并收到恢复邮件。不部署独立的 Alertmanager，Shell 脚本不负责发通知。
 
 ## 1. 架构
 
@@ -69,7 +69,7 @@ Grafana 中在网页上建立、保存在 `grafana-data` 卷里的对象：
 
 ## 5. 验证与证据
 
-| 验收项（大纲 4.4） | 结果 |
+| 验收项 | 结果 |
 |---|---|
 | 两台 VM 的 node_exporter 运行并开机自启 | VM-A：`active (running)`、`enabled`，日志 `Listening on address=[::]:9100`（2026-11-13 01:29:43 UTC 启动，截图）；VM-B 同样安装并运行（已确认） |
 | Prometheus 两个目标都在线 | Grafana 查询 `up{job="node"}` 两条序列值均为 1（截图） |
@@ -110,4 +110,3 @@ Grafana 中在网页上建立、保存在 `grafana-data` 卷里的对象：
 - node_exporter 的 9100 端口对局域网开放且无认证；VM-B 防火墙状态仍未检查
 - `prometheus.yml` 目标写死 IP（`static_configs`）
 - 告警邮件的具体收到时间未记录；从故障到通知的耗时只是粗略观察
-- 顺带发现：VM-A 的 `chronyd` 连接 `198.18.0.x:4460` 做时间同步失败（TLS 握手失败）。`198.18.0.0/15` 不是正常的公网地址，说明对时流量被宿主机网络环境改写，未处理

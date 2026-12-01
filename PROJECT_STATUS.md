@@ -1,20 +1,20 @@
 # Gitea 运维项目状态
 
-> 更新：2026-12-01。各单元详细过程见 `docs/` 下对应文档；本文件只记结果、证据和遗留问题。
+> 各单元详细过程见 `docs/` 下对应文档；本文件只记结果、证据和遗留问题。
 
 ## 当前状态
 
-- 阶段 1～6 已于 2026-11-19 全部完成；2026-11-26 统一了 Compose 服务名与容器名
+- 阶段 1～6 已全部完成，之后统一了 Compose 服务名与容器名
 
-| 单元 | 内容 | 日期 |
-|---|---|---|
-| 01-1～01-3 | 宿主机核验、两台 VM 安装、Linux 基础、双机网络与静态 IP | 09-30～10-07 |
-| 02-1～02-4 | MySQL 安装、基础 SQL、Gitea 库与账号、跨机连接 | 10-10～10-13 |
-| 03-1～03-5 | Docker、Compose 运行 Gitea、Nginx 反代、HTTPS 与 Git、WebSocket 与真实 IP | 10-14～10-20 |
-| 04-1 | Redis 缓存接入 | 10-20～10-25 |
-| 05-1～05-5 | 手动备份、原地恢复、备份脚本、巡检脚本、Prometheus＋Grafana 告警 | 10-26～11-14 |
-| 06-1～06-4 | 补做故障演练、故障案例文档、部署文档、README 与脱敏 | 11-17～11-19 |
-| — | Compose 服务名与容器名统一为 `gitea`、`redis` | 11-26 |
+| 单元 | 内容 |
+|---|---|
+| 01-1～01-3 | 宿主机核验、两台 VM 安装、Linux 基础、双机网络与静态 IP |
+| 02-1～02-4 | MySQL 安装、基础 SQL、Gitea 库与账号、跨机连接 |
+| 03-1～03-5 | Docker、Compose 运行 Gitea、Nginx 反代、HTTPS 与 Git、WebSocket 与真实 IP |
+| 04-1 | Redis 缓存接入 |
+| 05-1～05-5 | 手动备份、原地恢复、备份脚本、巡检脚本、Prometheus＋Grafana 告警 |
+| 06-1～06-4 | 补做故障演练、故障案例文档、部署文档、README 与脱敏 |
+| — | Compose 服务名与容器名统一为 `gitea`、`redis` |
 
 ---
 
@@ -35,20 +35,20 @@
 
 ## 各单元记录
 
-### 01｜Linux 基础与双机环境（09-30～10-10）
+### 01｜Linux 基础与双机环境
 
 - 实际使用过：文件与目录命令、`>`／`>>`、`chmod`／`chown`／`chgrp`、`systemctl status`、`ip`、`ss`、`journalctl`、`ip route`、`resolvectl`、Netplan（`generate`／`try`）、`ping`
 - 两台 VM 由 DHCP 改为静态 IP（VM-B 曾出现 DHCP 地址变化），重启后保持；双向 ping 0% 丢包
 - 缺口：计划中的“双机架构与网络说明”未单独成文（架构已写入 README 与部署文档）；Netplan 配置未入库
 
-### 02｜MySQL（10-10～10-13）
+### 02｜MySQL
 
 - VM-B 从 Ubuntu 源安装 MySQL 8.4.11；`root@localhost` 用 `auth_socket`；验证了 stop／start／restart
 - 练习库 `practice`：建表、增删改查、`GROUP BY`、事务回滚、`JOIN`；`sql/02-2-basic-sql.sql` 可重复运行
 - Gitea 库 `gitea`（utf8mb4）与账号 `'gitea'@'192.168.249.10'`（只允许 VM-A 来源，`ALL PRIVILEGES ON gitea.*`）；`sql/02-3-gitea-db.sql` 在 05-2 恢复时整体运行通过
 - 跨机连接：`configs/vm-b/mysql/zz-gitea-lab.cnf` 设 `bind-address = 127.0.0.1,192.168.249.20`；按四层验证：修改前 `2003`（监听）、密码错误 `1045`（认证）、访问其他库 `1044`（授权）；详见 `docs/02-4-mysql-cross-host.md`
 
-### 03｜Docker、Gitea、Nginx、HTTPS（10-14～10-20）
+### 03｜Docker、Gitea、Nginx、HTTPS
 
 - Docker 官方源安装；不把 zheng 加入 docker 组，docker 命令统一用 sudo
 - Gitea 28.1.0：`compose.yaml` 由官方 MySQL 示例改写（删 MySQL 容器、数据库指向 VM-B、密码放 `.env`、删 `/etc/timezone` 挂载、暂不开 SSH 端口）；`data/` 挂到容器 `/data`；端口只绑 `127.0.0.1:3000`；关闭自助注册，管理员 `zheng-admin`
@@ -57,14 +57,14 @@
 - 真实 IP：信任 Docker 网关 `172.18.0.1`，Gitea 日志来源由网关变为 `192.168.249.1`
 - 业务验证：私有仓库 HTTPS clone／push／pull；普通用户 `tester1` 访问私有仓库 404；公开仓库、工单、附件未登录可见；两台 VM 同时重启后全部自动恢复
 
-### 04｜Redis 缓存（10-20～10-25）
+### 04｜Redis 缓存
 
 - Redis 8.10.2，与 Gitea 同一 Compose 网络，不发布端口；`--requirepass` 开启认证，关闭持久化，不挂载卷
 - Gitea 缓存改用 Redis，访问仓库后 `DBSIZE` 增加，键名可见提交数等缓存
 - 停机演练：Redis 停止后仓库首页 500（Docker 内置 DNS 解析不到 `redis`），启动后恢复；结论：Redis 是运行依赖
 - 认证失败演练当时未取证，06-1 补齐
 
-### 05｜备份、恢复、脚本、监控（10-26～11-14）
+### 05｜备份、恢复、脚本、监控
 
 **05-1 手动备份**（`docs/05-1-backup-manual.md`）
 - 备份清单：VM-B `gitea` 库；VM-A `/opt/gitea`（data、compose、.env）、`/etc/nginx/sites-available/gitea`、`/etc/nginx/ssl/`、`~/lab-ca/`。Redis 不备份；MySQL 账号不在库导出中，恢复时用 `02-3` 脚本重建
@@ -90,7 +90,7 @@
 - 证据：停 VM-B node_exporter 收到告警邮件，恢复后收到恢复邮件；VM-A 重启后监控自动恢复
 - 期间真实故障：VM 从挂起恢复后 VM-A 内核卡死（宿主机内存 94%），Reset 恢复；之后改用 `sudo poweroff` 关机
 
-### 06｜故障案例、部署文档、README（11-17～11-19）
+### 06｜故障案例、部署文档、README
 
 - 06-1 补做演练：Prometheus 配置冒号后缺空格 → 重启循环，用 `docker logs` 定位、对照挂载找到宿主机文件、回滚；Redis 缓存密码错误 → Gitea 启动时 `NOAUTH` 致命错误退出，全站不可用
 - 06-2 `docs/06-2-fault-cases.md`：Nginx 502、MySQL 2003／1045／1044、目录权限（05-1 tar）、容器配置错误、Redis 停止与认证失败，另有 cron 文件未建成、告警条件写反、VM 挂起后卡死三个真实问题
@@ -99,7 +99,7 @@
 
 ---
 
-## 服务名统一（11-26）
+## 服务名统一
 
 - Gitea 项目的服务名与容器名统一为 `gitea`、`redis`（原服务名 `server`、容器名 `gitea-redis`），避免 `docker` 与 `docker compose` 命令混用名字出错
 - 步骤：确认当天 cron 备份成功 → 用旧 compose 文件 `down` → 改名 → `up -d` → 核对 Compose 网络网关仍为 `172.18.0.1`（真实 IP 配置依赖它）→ 修改并测试两份脚本中的容器名 → 同步仓库与 06-3 部署文档
@@ -110,7 +110,7 @@
 
 - 恢复只做过原地恢复，没有干净环境恢复；部署文档未在全新环境复现
 - Git SSH 未配置（compose 未开 22 端口，Gitea SSH 域名为 `localhost`）
-- 真实 IP 依赖网关 `172.18.0.1`，Docker 网络重建后要核对（11-26 重建后已核对未变）
+- 真实 IP 依赖网关 `172.18.0.1`，Docker 网络重建后要核对（统一服务名重建后已核对未变）
 - `client_max_body_size 512M` 未经大文件验证
 - Redis：密码经 `command` 传入，`docker inspect` 可见；持久化关闭未用 `CONFIG GET` 核对
 - 备份：机外副本手动复制，且与 VM 在同一块物理硬盘；脚本里 mysql 密码在命令行参数中

@@ -1,0 +1,15 @@
+[Unit]
+Description=Apache Tomcat 11
+After=network.target
+
+[Service]
+Type=simple
+User=tomcat
+Group=tomcat
+Environment="CATALINA_OPTS=-Xms256m -Xmx512m"
+ExecStart=/opt/tomcat/bin/catalina.sh run
+SuccessExitStatus=143
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

@@ -1,4 +1,4 @@
-# 部署文档：Gitea + MySQL + Nginx/HTTPS + Redis + 监控
+# 部署文档：Gitea + MySQL + Nginx/HTTPS + Redis + 监控 + 若依
 
 本文按**最终状态**整理部署顺序：从两台装好 Ubuntu Server 的空机器开始，照做即可得到与本项目相同的环境。它把 02～05 各单元分散的步骤合并在一起，顺序与当时的实际操作顺序不完全相同（例如当时先用 3000 端口初始化 Gitea、后来才加 Nginx 和 HTTPS；这里直接按最终架构部署）。
 
@@ -14,20 +14,23 @@ Windows（浏览器、Git，已信任实验 CA）
    │ https://192.168.249.10/        （http 80 → 301 → https 443）
    ▼
 VM-A gitea-app-01  192.168.249.10
-   Nginx（apt，systemd）  :80 / :443
-     └─ proxy_pass → 127.0.0.1:3000
+   Nginx（apt，systemd）  :80 / :443 / :8443
+     ├─ :443  proxy_pass → 127.0.0.1:3000（Gitea）
+     └─ :8443 proxy_pass → 127.0.0.1:8080（Tomcat / 若依）
    Compose 项目 gitea（/opt/gitea）
      ├─ gitea        docker.gitea.com/gitea:28.1.0   127.0.0.1:3000
      └─ redis        redis:8.10.2                    不发布端口，仅容器网络内访问
    Compose 项目 monitoring（/opt/monitoring）
      ├─ prometheus   prom/prometheus:v3.13.3         127.0.0.1:9090
-     └─ grafana      grafana/grafana:13.3.0          192.168.249.10:3001
+     ├─ grafana      grafana/grafana:13.3.0          192.168.249.10:3001
+     └─ blackbox     prom/blackbox-exporter:v0.29.1  不发布端口（探测 Gitea 与若依的 HTTPS 地址）
+   Tomcat 11.0.29（systemd）  127.0.0.1:8080，运行若依 ROOT.war
    node_exporter（apt，systemd）  :9100
    备份脚本、巡检脚本（cron）
         │ MySQL 3306
         ▼
 VM-B gitea-db-01  192.168.249.20
-   MySQL 8.4.11（apt，systemd）  127.0.0.1:3306、192.168.249.20:3306
+   MySQL 8.4.11（apt，systemd）  127.0.0.1:3306、192.168.249.20:3306（库 gitea、ry）
    node_exporter（apt，systemd）  :9100
 ```
 
@@ -45,14 +48,17 @@ VM-B gitea-db-01  192.168.249.20
 |---|---|
 | `configs/vm-b/mysql/zz-gitea-lab.cnf` | VM-B `/etc/mysql/mysql.conf.d/zz-gitea-lab.cnf` |
 | `sql/02-3-gitea-db.sql` | VM-B 上运行一次 |
+| `sql/07-1-ruoyi-db.sql` | VM-B 上运行一次 |
 | `configs/vm-a/gitea/compose.yaml`、`.env.example` | VM-A `/opt/gitea/compose.yaml`、`/opt/gitea/.env` |
 | `configs/vm-a/nginx/gitea` | VM-A `/etc/nginx/sites-available/gitea` |
+| `configs/vm-a/nginx/ruoyi` | VM-A `/etc/nginx/sites-available/ruoyi` |
+| `configs/vm-a/systemd/tomcat.service` | VM-A `/etc/systemd/system/tomcat.service` |
 | `certs/gitea.ext`、`certs/ca.crt` | 签发证书时使用；`ca.crt` 导入 Windows |
-| `configs/vm-a/monitoring/compose.yaml`、`prometheus.yml`、`.env.example` | VM-A `/opt/monitoring/` |
+| `configs/vm-a/monitoring/compose.yaml`、`prometheus.yml`、`blackbox.yml`、`.env.example` | VM-A `/opt/monitoring/` |
 | `scripts/gitea-backup.sh`、`scripts/gitea-check.sh` | VM-A `/usr/local/sbin/` |
 | `configs/vm-a/cron/*`、`configs/vm-a/logrotate/*` | VM-A `/etc/cron.d/`、`/etc/logrotate.d/` |
 
-部署顺序：1 系统与网络 → 2 VM-B MySQL → 3 VM-A Docker → 4 Gitea 与 Redis 容器 → 5 Nginx → 6 HTTPS → 7 Gitea 初始化与业务验证 → 8 监控 → 9 运维脚本 → 10 重启验证。
+部署顺序：1 系统与网络 → 2 VM-B MySQL → 3 VM-A Docker → 4 Gitea 与 Redis 容器 → 5 Nginx → 6 HTTPS → 7 Gitea 初始化与业务验证 → 8 监控 → 9 Tomcat 与若依 → 10 运维脚本 → 11 重启验证。
 
 ---
 
@@ -323,7 +329,94 @@ VM-A 只有内网 IP，公共 CA 无法签发证书，所以自建实验 CA，�
 
 Grafana 里的数据源、仪表盘、联系点、告警规则保存在 `grafana-data` 卷中，没有纳入备份，重建时按本节手动配置。
 
-## 9. 运维脚本
+## 9. VM-A：Tomcat 与若依（Java 应用）
+
+来源：`docs/07-ruoyi.md`；Tomcat 安装方式与 `ansible/ruoyi.yml` 相同
+
+若依（RuoYi 4.8.3 单体版）打成 war 包，由 Tomcat 运行，只监听本机 8080；Nginx 8443 提供 HTTPS（与 Gitea 共用第 6 节的证书）；数据库用 VM-B 上单独的 `ry` 库。
+
+1. **VM-B 建库与账号**：生成密码并记下（之后写进若依源码配置和 `/etc/ruoyi-backup.env`），把 `sql/07-1-ruoyi-db.sql` 复制到 VM-B 后运行：
+
+   ```bash
+   openssl rand -hex 16                  # 生成若依数据库密码
+   read -s RUOYI_DB_PASSWORD             # 粘贴上面的密码后回车
+   [ -n "$RUOYI_DB_PASSWORD" ] && sed "s/__RUOYI_DB_PASSWORD__/$RUOYI_DB_PASSWORD/" 07-1-ruoyi-db.sql | sudo mysql -t
+   ```
+
+   结果：库 `ry`（`utf8mb4` / `utf8mb4_general_ci`），账号 `'ruoyi'@'192.168.249.10'`，只授予 `ry.*`。VM-B 的 3306 已在第 2 节对 VM-A 开放，无需再改
+
+2. **VM-A 打包环境**（Ubuntu 源；本项目实际版本 OpenJDK 17.0.21、Maven 3.9.12）：
+
+   ```bash
+   sudo apt install openjdk-17-jdk-headless maven
+   mvn -v                                # 期望 Apache Maven 3.9.x，Java version 17
+   ```
+
+3. **源码修改、建表与打包**：若依源码放在 VM-A `~/RuoYi`，修改 4 个文件（详见 `docs/07-ruoyi.md` 第 1 节）：
+
+   | 文件 | 改动 |
+   |---|---|
+   | `ruoyi-admin/pom.xml` | 打包方式改为 war；`spring-boot-starter-tomcat` 设为 provided |
+   | `ruoyi-admin/src/main/resources/application-druid.yml` | 数据库主机 `192.168.249.20`、用户 `ruoyi`、第 1 步的密码（真实密码只在 VM-A 源码里，不进仓库） |
+   | `ruoyi-admin/src/main/resources/logback.xml` | `log.path=/opt/tomcat/logs/ruoyi`（默认 `/home/ruoyi/logs` 不存在会导致启动失败） |
+   | `ruoyi-admin/src/main/resources/application.yml` | `ruoyi.profile=/opt/ruoyi/uploadPath`（默认是 Windows 路径） |
+
+   导入若依自带的建表脚本，然后打包：
+
+   ```bash
+   mysql -h 192.168.249.20 -u ruoyi -p ry < ~/RuoYi/sql/ry_20261117.sql
+   mysql -h 192.168.249.20 -u ruoyi -p ry < ~/RuoYi/sql/quartz.sql
+   cd ~/RuoYi && mvn clean package -DskipTests
+   ls -lh ~/RuoYi/ruoyi-admin/target/ruoyi-admin.war
+   ```
+
+4. **安装 Tomcat 11.0.29**（华为云镜像下载，用 Apache 官方 sha512 校验）：
+
+   ```bash
+   sudo useradd --system --no-create-home --shell /usr/sbin/nologin tomcat
+   cd /tmp
+   curl -fLO https://repo.huaweicloud.com/apache/tomcat/tomcat-11/v11.0.29/bin/apache-tomcat-11.0.29.tar.gz
+   curl -fLO https://archive.apache.org/dist/tomcat/tomcat-11/v11.0.29/bin/apache-tomcat-11.0.29.tar.gz.sha512
+   sha512sum -c apache-tomcat-11.0.29.tar.gz.sha512        # 期望 OK
+   sudo mkdir /opt/tomcat
+   sudo tar -xzf apache-tomcat-11.0.29.tar.gz -C /opt/tomcat --strip-components=1
+   sudo sed -i 's/<Connector port="8080"/<Connector address="127.0.0.1" port="8080"/' /opt/tomcat/conf/server.xml
+   sudo rm -rf /opt/tomcat/webapps/*                       # 删除自带的 ROOT、docs、examples、manager 等示例应用
+   sudo chown -R tomcat:tomcat /opt/tomcat
+   sudo mkdir -p /opt/ruoyi/uploadPath
+   sudo chown tomcat:tomcat /opt/ruoyi/uploadPath
+   ```
+
+   上传目录不放在 `webapps/ROOT/` 里：重新部署时 Tomcat 会删掉并重新解压该目录
+
+5. **部署 war 并启动**：把仓库的 `configs/vm-a/systemd/tomcat.service` 复制为 `/etc/systemd/system/tomcat.service`（`User=tomcat`，`-Xms256m -Xmx512m`，`Restart=on-failure`），然后：
+
+   ```bash
+   sudo cp ~/RuoYi/ruoyi-admin/target/ruoyi-admin.war /opt/tomcat/webapps/ROOT.war
+   sudo chown tomcat:tomcat /opt/tomcat/webapps/ROOT.war
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now tomcat
+   sudo ss -tlnp | grep 8080                                # 期望只有 127.0.0.1:8080
+   curl -s -o /dev/null -w "%{http_code}\n" http://127.0.0.1:8080/login   # 期望 200
+   ```
+
+   - 若依启动需要半分钟以上，刚启动时 curl 失败属正常，稍等再试
+   - 返回 404 且日志里部署只用了几秒，说明应用启动失败：`sudo journalctl -u tomcat` 过滤 `error`／`caused by` 找原因（见 `docs/07-ruoyi.md` 第 2 节）
+
+6. **Nginx 8443**：把仓库的 `configs/vm-a/nginx/ruoyi` 复制为 `/etc/nginx/sites-available/ruoyi`（监听 8443 ssl，证书用第 6 节的 `gitea.crt`／`gitea.key`，`proxy_pass http://127.0.0.1:8080`，`proxy_redirect http:// https://`），启用：
+
+   ```bash
+   sudo ln -s /etc/nginx/sites-available/ruoyi /etc/nginx/sites-enabled/ruoyi
+   sudo nginx -t
+   sudo systemctl reload nginx
+   sudo ss -tlnp | grep 8443                                # 期望 nginx
+   ```
+
+7. **验证**：Windows 浏览器访问 `https://192.168.249.10:8443`（必须写 `https://`，用 `http://` 访问 8443 会返回 400），无证书警告；用默认账号 `admin` 登录后**立即修改默认密码**；上传头像后，VM-A 的 `/opt/ruoyi/uploadPath/avatar/` 下出现文件，属主 tomcat
+
+8. **接入监控**：仓库中的 `prometheus.yml` 已包含 blackbox 探测目标 `https://192.168.249.10:8443/`，SiteDown 告警自动覆盖；停 Tomcat 应收到 SiteDown 告警邮件
+
+## 10. 运维脚本
 
 来源：`docs/05-3-backup-script.md`、`docs/05-4-check-script.md`
 
@@ -340,30 +433,37 @@ sudo cp configs/vm-a/logrotate/gitea-backup configs/vm-a/logrotate/gitea-check /
 
 cron 与 logrotate 的文件同名但内容不同，分别来自两个目录。
 
-- 备份：每天 UTC 13:00 以 root 运行，停 Gitea → 远程 `mysqldump` VM-B → `tar` 打包 `/opt/gitea` 等 → 启动 Gitea，保存在 `/var/backups/gitea/`，保留 7 份
-- 巡检：每次开机等待 120 秒后运行一次，9 项检查，日志 `/var/log/gitea-check.log`
+备份脚本还会导出若依的库，需要若依数据库密码文件（root，600，不进仓库），内容一行：`RUOYI_DB_PASSWD=` 后接第 9 节第 1 步的密码：
+
+```bash
+sudo install -m 600 -o root -g root /dev/null /etc/ruoyi-backup.env
+sudo nano /etc/ruoyi-backup.env
+```
+
+- 备份：每天 UTC 13:00 以 root 运行，停 Gitea → 远程 `mysqldump` VM-B → `tar` 打包 `/opt/gitea` 等 → 启动 Gitea；之后导出 `ry` 库、打包 `/opt/ruoyi/uploadPath`（不停 Tomcat）。保存在 `/var/backups/gitea/`，保留 7 份
+- 巡检：每次开机等待 120 秒后运行一次，11 项检查（含 tomcat 服务与 `https://192.168.249.10:8443/login` 返回 200），日志 `/var/log/gitea-check.log`
 - 手动各运行一次，确认日志无 FAIL：`sudo /usr/local/sbin/gitea-backup.sh`、`sudo /usr/local/sbin/gitea-check.sh`
 - cron 文件必须用 root 权限写入 `/etc/cron.d/`；开机后用 `journalctl -u cron -b` 确认有 `CMD` 记录
 
-## 10. 重启验证
+## 11. 重启验证
 
 两台 VM 同时 `sudo reboot`，不做任何手动操作：
 
 - VM-B：`systemctl status mysql`、`systemctl status prometheus-node-exporter` 为 running
-- VM-A：`sudo docker ps` 四个容器都是 Up（`restart: always`）；`sudo ss -tlnp` 有 80、443、`127.0.0.1:3000`、9100
-- Windows：`https://192.168.249.10/` 正常、无证书警告，`git pull` 正常；Grafana 告警规则两条序列 Normal
+- VM-A：`sudo docker ps` 五个容器都是 Up（`restart: always`）；`systemctl status tomcat` 为 running；`sudo ss -tlnp` 有 80、443、8443、`127.0.0.1:3000`、`127.0.0.1:8080`、9100
+- Windows：`https://192.168.249.10/` 正常、无证书警告，`git pull` 正常；`https://192.168.249.10:8443` 能登录若依；Grafana 告警规则全部 Normal
 - 约 2 分钟后 `/var/log/gitea-check.log` 出现一轮全部 OK 的巡检
 
-## 11. 日常注意
+## 12. 日常注意
 
 - VM 学完用 `sudo poweroff` 正常关机，不要挂起（见 `docs/06-2-fault-cases.md` 补充案例 3）；开 VM 时关闭宿主机上不用的大程序
 - 改配置前先备份，改完先检查（`nginx -t`、`docker compose config`），出问题先回滚
 - `docker compose` 命令用**服务名**，`docker` 命令用**容器名**。本项目两者相同：`gitea`、`redis`、`prometheus`、`grafana`（统一前 Gitea 服务名为 `server`、Redis 容器名为 `gitea-redis`，03～06-2 的单元文档与故障案例保留当时的名称）
 - 忘了文件在哪：`sudo docker compose ls` 看 Compose 文件位置，`sudo docker inspect 容器名` 看挂载
 
-## 12. 已知限制
+## 13. 已知限制
 
-- 未在全新环境中按本文完整复现
+- 未在全新环境中按本文完整复现；第 9 节若依按 07 单元记录与 07-3 剧本整理，VM-A 上的若依当时是手动部署，未按本节重装验证
 - Git SSH 链路未配置
 - Grafana 走 HTTP，未经 Nginx/HTTPS；node_exporter 9100 无认证对局域网开放；VM-B 防火墙状态未检查
 - 监控与被监控同在 VM-A，VM-A 宕机时无法告警

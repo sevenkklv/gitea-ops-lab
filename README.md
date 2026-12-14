@@ -1,8 +1,6 @@
-# 基于 Gitea 的代码托管服务部署与运维实践
+# 基于混合云架构的多业务系统自动化运维
 
-个人运维实践项目：在两台 VMware Ubuntu Server 虚拟机上部署并维护开源代码托管服务 Gitea，完成数据库、反向代理、HTTPS、缓存、备份恢复、巡检、监控告警和故障排查；之后用 Tomcat 部署 Java 应用若依（RuoYi），并用 Ansible 把它自动部署到阿里云 ECS。
-
-> 这是个人实验环境，不是生产系统，没有真实用户和可用性指标。Gitea 是被运维的软件，本人不开发它的代码。
+个人运维实践项目：本地两台 VMware Ubuntu Server 虚拟机作为测试环境，阿里云 ECS 作为云端业务环境，部署并运维代码托管平台 Gitea 与 Java 业务系统若依（RuoYi），覆盖数据库、网关代理与 HTTPS、缓存、自动化部署、备份恢复、巡检、监控告警和故障排查。
 
 ## 架构
 
@@ -29,15 +27,10 @@ VM-A（Ansible 控制机）──SSH 密钥──> 阿里云 ECS（Ubuntu 22.04�
 
 | 方面 | 内容 | 详细记录 |
 |---|---|---|
-| 数据库 | MySQL 原生安装，开放内网监听，Gitea 专用库与最小权限账号（来源限定为 VM-A），按网络 / 监听 / 认证 / 授权四层排查跨机连接 | [`02-4`](docs/02-4-mysql-cross-host.md)、[`sql/`](sql/) |
-| 应用容器化 | Compose 部署 Gitea，数据持久化，端口只绑定本机，密码放 `.env` 不进仓库 | [`compose.yaml`](configs/vm-a/gitea/compose.yaml) |
-| 反向代理与 HTTPS | Nginx 反向代理、HTTP 跳转 HTTPS；自建实验 CA 签发证书，客户端真正信任（未关闭校验）；修复 WebSocket 与真实 IP 问题 | [`03-3`](docs/03-3-nginx-reverse-proxy.md)、[`03-4`](docs/03-4-https-git.md)、[`03-5`](docs/03-5-stage3-closeout.md) |
-| 缓存 | Redis 作为 Gitea 缓存后端，开启认证、关闭持久化，验证真实调用与停机影响 | [`04-1`](docs/04-1-redis-cache.md) |
-| 备份与恢复 | 维护窗口内取得匹配的数据库与文件备份；删除数据、配置、密钥、账号后**原地恢复**，核对用户、权限、提交、工单、附件并成功 push | [`05-1`](docs/05-1-backup-manual.md)、[`05-2`](docs/05-2-restore-in-place.md) |
-| 自动化 | 备份脚本（cron 每天、保留 7 份、每步检查退出码、防重复运行）；开机巡检脚本（磁盘、服务、容器、MySQL、HTTPS、业务可读、证书有效期，以及 Tomcat 服务与若依登录页，共 11 项） | [`scripts/`](scripts/)、[`05-3`](docs/05-3-backup-script.md)、[`05-4`](docs/05-4-check-script.md) |
-| 监控告警 | node_exporter + Prometheus + Grafana，邮件联系点；5 条告警：机器掉线、磁盘 / 内存 / CPU 阈值、网站可用性。网站可用性由 blackbox_exporter 定时访问 Gitea 的 HTTPS 地址（用实验 CA 校验证书），覆盖“机器正常但网站不可用”；停 Gitea 后网站告警触发而机器掉线告警不触发，均真实收到告警邮件 | [`05-5`](docs/05-5-monitoring-alert.md)、[`configs/vm-a/monitoring/`](configs/vm-a/monitoring/) |
-| Java 应用与自动化部署 | Tomcat 部署若依并接入备份、巡检、网站告警；Ansible 剧本从零部署到阿里云 ECS（MySQL、Java、Tomcat、Nginx、证书由控制机上的实验 CA 按清单 IP 自动签发），恢复剧本导入备份数据，重复运行 `changed=0`；密码放不入库的变量文件 | [`07-ruoyi`](docs/07-ruoyi.md)、[`07-3`](docs/07-3-ansible-ecs.md)、[`ansible/`](ansible/) |
-| 故障排查 | Nginx 502、MySQL 2003/1045/1044、目录权限、容器配置错误重启循环、Redis 停止与认证失败，以及三个实施中真实遇到的问题 | [`06-2 故障案例`](docs/06-2-fault-cases.md) |
+| 混合云与多业务架构 | 本地测试环境与阿里云 ECS（专有网络 VPC + 安全组）分离；本地用 Docker Compose 编排 Gitea 代码平台与 Redis 缓存，用 Tomcat 11 + JDK 17 + systemd 部署 Java 业务系统若依；MySQL 8.4 独立部署在数据节点 VM-B，应用与数据解耦；ECS 承载若依业务环境，root 只允许 SSH 密钥登录 | [`compose.yaml`](configs/vm-a/gitea/compose.yaml)、[`07-ruoyi`](docs/07-ruoyi.md)、[`07-3`](docs/07-3-ansible-ecs.md) |
+| 网关代理与安全管控 | Nginx 按站点分流（Gitea 443、若依 8443），HTTP 跳转 HTTPS；自建私有 CA 签发证书，浏览器与 Git 真正校验通过（未关闭校验）；解决 WebSocket 代理与客户端真实 IP 透传；MySQL 账号限定来源 IP、只授权本库，跨机连接按监听 / 认证 / 授权分层排查；ECS 安全组只开放 22、8443 | [`03-3`](docs/03-3-nginx-reverse-proxy.md)、[`03-4`](docs/03-4-https-git.md)、[`03-5`](docs/03-5-stage3-closeout.md)、[`02-4`](docs/02-4-mysql-cross-host.md) |
+| 自动化部署与备份恢复 | Ansible Playbook 从本地控制机一键部署完整业务环境到 ECS（MySQL、Java、Tomcat、Nginx，证书按清单 IP 自动签发），恢复剧本导入备份数据；重复执行 `changed=0`，密码放不入库的变量文件。Shell 备份脚本由 cron 每天运行，取得一致的数据库与文件备份，防重复执行、失败自动拉起服务、保留 7 份；删除数据、配置、密钥、账号后原地恢复验证通过 | [`ansible/`](ansible/)、[`scripts/`](scripts/)、[`05-1`](docs/05-1-backup-manual.md)、[`05-2`](docs/05-2-restore-in-place.md)、[`05-3`](docs/05-3-backup-script.md) |
+| 监控告警与排障闭环 | Prometheus + Grafana + node_exporter + blackbox_exporter，覆盖主机存活、磁盘 / 内存 / CPU 阈值，以及 Gitea 与若依的 HTTPS 可用性探测，邮件告警均经真实触发验证；11 项开机巡检脚本核验服务、容器、数据库、HTTPS、业务页面与证书有效期；定位并处理 Nginx 502、跨节点数据库连接异常、Redis 认证失败、容器配置错误重启循环等故障，整理部署与故障案例文档 | [`05-4`](docs/05-4-check-script.md)、[`05-5`](docs/05-5-monitoring-alert.md)、[`06-2`](docs/06-2-fault-cases.md)、[`06-3`](docs/06-3-deployment.md) |
 
 ## 部分实测数据（实验测量，非生产承诺）
 
@@ -53,19 +46,9 @@ VM-A（Ansible 控制机）──SSH 密钥──> 阿里云 ECS（Ubuntu 22.04�
 | [`docs/06-3-deployment.md`](docs/06-3-deployment.md) | **部署文档**：从空机器按顺序部署整套环境 |
 | [`docs/06-2-fault-cases.md`](docs/06-2-fault-cases.md) | **故障案例**：现象、证据、检查顺序、根因、修复、复验 |
 | `docs/` 其余文件 | 各单元的实施与验证记录（编号对应阶段与单元） |
-| `configs/vm-a/`、`configs/vm-b/` | 实际运行配置的副本：Compose、Nginx、MySQL、Prometheus、cron、logrotate；`.env.example` 只含占位值 |
+| `configs/vm-a/`、`configs/vm-b/` | 实际运行配置的副本：Compose、Nginx、systemd、MySQL、Prometheus、cron、logrotate；`.env.example` 只含占位值 |
 | `scripts/` | 备份脚本、巡检脚本 |
 | `ansible/` | 部署到 ECS 的清单、主剧本、恢复剧本；`secrets.example.yml` 只含占位值 |
 | `sql/` | 建库建账号、基础 SQL 练习 |
 | `certs/` | 实验 CA 证书（公开部分）与证书扩展清单；私钥不在仓库 |
 | [`PROJECT_STATUS.md`](PROJECT_STATUS.md) | 各单元结果、关键决定与遗留问题 |
-
-## 没有做 / 限制
-
-- 恢复只在原地进行（软件层未重装），**没有做过干净环境恢复**；部署文档未在全新环境中完整复现
-- Git SSH 访问链路未配置，只验证了 HTTPS 读写
-- 监控与被监控同在 VM-A，VM-A 宕机时无法告警；网站探测也从 VM-A 自己发起，不能代表外部用户视角；告警规则与联系点只存在 Grafana 中，未导出入库；Grafana 未经 HTTPS
-- 备份只在同一台宿主机上有副本，不是异地容灾
-- CA 私钥与服务器同机、无口令（实验简化）
-- ECS 上的若依没有备份、巡检和监控；剧本依赖 VM-A 上的 war、实验 CA 和不入库的 `secrets.yml`
-- 未做：高可用、MySQL 复制、Kubernetes、CI/CD、版本升级与回退

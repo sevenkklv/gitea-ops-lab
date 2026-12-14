@@ -358,7 +358,7 @@ cron 与 logrotate 的文件同名但内容不同，分别来自两个目录。
 
 - VM 学完用 `sudo poweroff` 正常关机，不要挂起（见 `docs/06-2-fault-cases.md` 补充案例 3）；开 VM 时关闭宿主机上不用的大程序
 - 改配置前先备份，改完先检查（`nginx -t`、`docker compose config`），出问题先回滚
-- `docker compose` 命令用**服务名**，`docker` 命令用**容器名**。本项目两者相同：`gitea`、`redis`、`prometheus`、`grafana`（2026-11-26 统一；此前 Gitea 服务名为 `server`、Redis 容器名为 `gitea-redis`，03～06-2 的单元文档与故障案例保留当时的名称）
+- `docker compose` 命令用**服务名**，`docker` 命令用**容器名**。本项目两者相同：`gitea`、`redis`、`prometheus`、`grafana`（统一前 Gitea 服务名为 `server`、Redis 容器名为 `gitea-redis`，03～06-2 的单元文档与故障案例保留当时的名称）
 - 忘了文件在哪：`sudo docker compose ls` 看 Compose 文件位置，`sudo docker inspect 容器名` 看挂载
 
 ## 12. 已知限制

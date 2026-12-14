@@ -29,6 +29,16 @@ services:
       # Windows 浏览器访问 http://192.168.249.10:3001
       - "192.168.249.10:3001:3000"
 
+  blackbox:
+    image: prom/blackbox-exporter:v0.29.1
+    container_name: blackbox
+    restart: always
+    volumes:
+      # 探测配置与实验 CA 证书（只有证书，不含私钥），只读
+      - ./blackbox.yml:/etc/blackbox_exporter/config.yml:ro
+      - ./ca.crt:/etc/blackbox_exporter/ca.crt:ro
+    # 不发布端口：Prometheus 在 Compose 网络里用 blackbox:9115 访问
+
 volumes:
   prometheus-data:
   grafana-data:

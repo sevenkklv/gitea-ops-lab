@@ -5,3 +5,23 @@ scrape_configs:
   - job_name: node
     static_configs:
       - targets: ["192.168.249.10:9100", "192.168.249.20:9100"]
+
+  - job_name: blackbox
+    # 访问 /probe（让 blackbox 去测），不是默认的 /metrics
+    metrics_path: /probe
+    # 地址里的 ?module=http_2xx
+    params:
+      module: [http_2xx]
+    # 这里写“测谁”，不是“去哪里抓”
+    static_configs:
+      - targets: ["https://192.168.249.10/", "https://192.168.249.10:8443/"]
+    relabel_configs:
+      # 1. 把要测的网址放进 target 参数
+      - source_labels: [__address__]
+        target_label: __param_target
+      # 2. instance 标签显示被测网址，而不是 blackbox:9115
+      - source_labels: [__param_target]
+        target_label: instance
+      # 3. 实际去连接的地址改成 blackbox
+      - target_label: __address__
+        replacement: blackbox:9115

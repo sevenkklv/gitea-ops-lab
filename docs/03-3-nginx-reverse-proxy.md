@@ -1,6 +1,5 @@
 # 03-3｜Nginx 反向代理与 Gitea 端口收紧记录
 
-- 日期：2026-10-15 至 2026-10-18
 - 环境：VM-A `gitea-app-01`（192.168.249.10），Gitea 28.1.0 容器（03-2），后端数据库 VM-B MySQL
 - 访问端：Windows 宿主机浏览器，VMware NAT 网络中地址为 192.168.249.1
 - 以下输出均为实际操作结果的节选，未虚构
@@ -159,7 +158,7 @@ CONTAINER ID   IMAGE                           STATUS          PORTS            
 
 ## 7. 重启后自动恢复（观察）
 
-2026-10-18 VM-A 重启后，未手动操作：
+VM-A 重启后，未手动操作：
 
 - `nginx.service`：`active (running) since Sun 2026-10-18 10:24:12 UTC`（enabled 生效）
 - gitea 容器：`Created 46 hours ago`，`Up 16 minutes`（`restart: always` 生效）

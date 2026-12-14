@@ -1,0 +1,31 @@
+- name: 恢复若依数据
+  hosts: ecs
+  tasks:
+    - name: 把SQL文件传到ECS
+      ansible.builtin.copy:
+        src: /home/zheng/restore/ruoyi-db.sql
+        dest: /tmp/ruoyi-db.sql
+
+    - name: 导入数据库
+      community.mysql.mysql_db:
+        name: ry
+        state: import
+        target: /tmp/ruoyi-db.sql
+        login_unix_socket: /run/mysqld/mysqld.sock
+
+    - name: 解压上传文件
+      ansible.builtin.unarchive:
+        src: /home/zheng/restore/ruoyi-files.tar.gz
+        dest: /
+
+    - name: 把上传目录交给tomcat
+      ansible.builtin.file:
+        path: /opt/ruoyi/uploadPath
+        owner: tomcat
+        group: tomcat
+        recurse: true
+
+    - name: 重启Tomcat
+      ansible.builtin.systemd:
+        name: tomcat
+        state: restarted

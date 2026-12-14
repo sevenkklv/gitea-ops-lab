@@ -19,7 +19,7 @@
 
 ---
 
-## 案例 1｜Nginx 上游故障：502 Bad Gateway（演练，2026-10-18）
+## 案例 1｜Nginx 上游故障：502 Bad Gateway（演练）
 
 - **现象**：浏览器访问 `http://192.168.249.10/` 返回 `502 Bad Gateway`，页面底部显示 `nginx/1.28.3 (Ubuntu)`
 - **影响**：整个 Gitea 网站不可用
@@ -38,7 +38,7 @@
 - **复验**：浏览器恢复显示 Gitea 首页
 - **要点**：Nginx 处理请求的错误在 `/var/log/nginx/error.log`，不在 `journalctl`；如果是 Nginx 本身停止，浏览器显示的是自己的“拒绝连接”页，而不是 502；错误码 111 与案例 2 的 `2003 (111)` 是同一类问题
 
-## 案例 2｜MySQL：按层排查跨机连接（2026-10-13）
+## 案例 2｜MySQL：按层排查跨机连接
 
 VM-A 用应用账号 `gitea` 连接 VM-B 的 MySQL，依次遇到三层报错：
 
@@ -53,7 +53,7 @@ VM-A 用应用账号 `gitea` 连接 VM-B 的 MySQL，依次遇到三层报错：
 - **复验**：两端 `ss -tnp` 看到同一条连接：VM-A `192.168.249.10:49338` ↔ VM-B `192.168.249.20:3306`
 - **要点**：ping 通不代表端口可达；MySQL 账号 = 用户名 + 来源地址
 
-## 案例 3｜目录权限：备份时 tar 未加 sudo（真实，2026-10-26）
+## 案例 3｜目录权限：备份时 tar 未加 sudo（真实）
 
 - **现象**：第一次维护窗口，在 VM-A 打包备份时输出：
 
@@ -70,7 +70,7 @@ VM-A 用应用账号 `gitea` 连接 VM-B 的 MySQL，依次遇到三层报错：
 - **复验**：第二次窗口 `sudo tar` 退出码 0，05-2 用这份备份原地恢复成功
 - **要点**：判断备份是否成功要看命令的报错和退出码，抽查几个文件不够；这条教训直接用到了 05-3 备份脚本（每一步检查退出码）
 
-## 案例 4｜容器配置错误：Prometheus 起不来（演练，2026-11-17）
+## 案例 4｜容器配置错误：Prometheus 起不来（演练）
 
 - **制造方法**：备份 `/opt/monitoring/prometheus.yml` 后，把 `scrape_interval: 15s` 改为 `scrape_interval:15s`（冒号后缺空格，本人第一次写这份文件时犯过的错误），`sudo docker restart prometheus`
 - **现象**：`sudo docker ps`
@@ -100,7 +100,7 @@ VM-A 用应用账号 `gitea` 连接 VM-B 的 MySQL，依次遇到三层报错：
 
 ## 案例 5｜Redis：停止与认证失败
 
-### 5-1 Redis 停止 → 仓库首页 500（演练，2026-10-25）
+### 5-1 Redis 停止 → 仓库首页 500（演练）
 
 - **制造方法**：`sudo docker stop gitea-redis`（手动 stop 的容器不会被 `restart: always` 拉起）
 - **现象**：工单、探索、通知等页面 `200`；`zheng-admin/test-repo` 首页 `500 Internal Server Error`，页面显示 `GetCommitsCount, error: dial tcp: lookup redis on 127.0.0.11:53: server misbehaving`
@@ -116,7 +116,7 @@ VM-A 用应用账号 `gitea` 连接 VM-B 的 MySQL，依次遇到三层报错：
 - **复验**：刷新 `test-repo` 恢复正常（已确认）
 - **要点**：500 由 Gitea 返回（Gitea 在运行，只是读缓存失败），与案例 1 由 Nginx 返回的 502 不同；05-4 巡检发现“业务可读”检查走的是 API，直接读 MySQL，Redis 停止时仍为 OK
 
-### 5-2 缓存密码为空 → Gitea 起不来（演练，2026-11-17）
+### 5-2 缓存密码为空 → Gitea 起不来（演练）
 
 04-1 第一次做这个演练时只看到 Nginx 502，改回配置时旧容器日志随重建删除，没有根因证据；本次补做。
 
@@ -149,7 +149,7 @@ VM-A 用应用账号 `gitea` 连接 VM-B 的 MySQL，依次遇到三层报错：
 
 ---
 
-## 补充案例 1｜巡检 cron 文件没建成（真实，2026-11-12）
+## 补充案例 1｜巡检 cron 文件没建成（真实）
 
 - **现象**：配置 `@reboot` 巡检后重启 VM-A（15:01:22 UTC 开机），`/var/log/gitea-check.log` 没有新记录
 - **检查顺序**：`ls -l /etc/cron.d/gitea-check` → `No such file or directory`；`journalctl -u cron -b` 只有 `(CRON) INFO (Running @reboot jobs)`，下面没有执行命令的 `CMD` 记录
@@ -158,7 +158,7 @@ VM-A 用应用账号 `gitea` 连接 VM-B 的 MySQL，依次遇到三层报错：
 - **复验**：再次重启，开机约 2 分钟出现一轮完整巡检，`journalctl -u cron -b` 有 root 运行脚本的 `CMD` 记录（已确认）
 - **要点**：同时出现的 `Referenced but unset environment variable ... EXTRA_OPTS` 是 Ubuntu cron 服务的默认提示，与问题无关，排查时要能区分
 
-## 补充案例 2｜告警条件写反（真实，2026-11-14）
+## 补充案例 2｜告警条件写反（真实）
 
 - **现象**：第一次保存 Grafana 告警规则 NodeDown 后，规则预览中两台 VM 都显示 `Firing`，而两台 VM 都在线
 - **根因**：阈值保留了 Grafana 默认的 `Is above 0`；`up` 正常为 1，1 > 0，于是正常状态满足了告警条件
@@ -167,7 +167,7 @@ VM-A 用应用账号 `gitea` 连接 VM-B 的 MySQL，依次遇到三层报错：
 - **复验**：两条序列 `Normal`；之后停止 VM-B 的 node_exporter 收到告警邮件，恢复后收到恢复邮件
 - **要点**：配完告警先看预览结果，再做真实触发
 
-## 补充案例 3｜VM 挂起恢复后 VM-A 内核卡死（真实，2026-11-13）
+## 补充案例 3｜VM 挂起恢复后 VM-A 内核卡死（真实）
 
 - **现象**：两台 VM 从挂起状态恢复后，Windows `ssh zheng@192.168.249.10` 报 `Connection timed out`
 - **检查顺序**：

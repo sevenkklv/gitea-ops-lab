@@ -1,0 +1,228 @@
+- name: 在 ECS 上部署若依
+  hosts: ecs
+  vars:
+    tomcat_version: "11.0.29"
+  vars_files:
+    - secrets.yml
+  tasks:
+    - name: 安装 MySQL
+      ansible.builtin.apt:
+        name: mysql-server
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: 启动 MySQL 并设为开机自启
+      ansible.builtin.service:
+        name: mysql
+        state: started
+        enabled: true
+
+    - name: 安装 PyMySQL
+      ansible.builtin.apt:
+        name: python3-pymysql
+        state: present
+
+    - name: 创建 ry 库
+      community.mysql.mysql_db:
+        name: ry
+        encoding: utf8mb4
+        collation: utf8mb4_general_ci
+        state: present
+        login_unix_socket: /run/mysqld/mysqld.sock
+
+    - name: 创建 ruoyi 账号（只允许本机连接）
+      community.mysql.mysql_user:
+        name: ruoyi
+        host: localhost
+        password: "{{ ruoyi_db_password }}"
+        priv: "ry.*:ALL"
+        update_password: on_create
+        state: present
+        login_unix_socket: /run/mysqld/mysqld.sock
+
+    - name: 安装Java17
+      ansible.builtin.apt:
+        name: openjdk-17-jre-headless
+        state: present
+
+    - name: 创建Tomcat用户
+      ansible.builtin.user:
+        name: tomcat
+        system: true
+        shell: /usr/sbin/nologin
+        create_home: false
+
+    - name: 下载Tomcat
+      ansible.builtin.get_url:
+        url: "https://repo.huaweicloud.com/apache/tomcat/tomcat-11/v{{ tomcat_version }}/bin/apache-tomcat-{{ tomcat_version }}.tar.gz"
+        dest: "/opt/apache-tomcat-{{ tomcat_version }}.tar.gz"
+        checksum: "sha512:https://archive.apache.org/dist/tomcat/tomcat-11/v{{ tomcat_version }}/bin/apache-tomcat-{{ tomcat_version }}.tar.gz.sha512"
+
+    - name: 创建Tomcat目录
+      ansible.builtin.file:
+        path: /opt/tomcat
+        state: directory
+        owner: tomcat
+        group: tomcat
+        mode: "0755"
+
+    - name: 解压Tomcat
+      ansible.builtin.unarchive:
+        src: "/opt/apache-tomcat-{{ tomcat_version }}.tar.gz"
+        dest: /opt/tomcat
+        owner: tomcat
+        group: tomcat
+        remote_src: true
+        extra_opts: ["--strip-components=1"]
+        creates: /opt/tomcat/bin/catalina.sh
+
+    - name: 写入 Tomcat 服务文件
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/tomcat.service
+        content: |
+          [Unit]
+          Description=Apache Tomcat 11
+          After=network.target
+
+          [Service]
+          Type=simple
+          User=tomcat
+          Group=tomcat
+          Environment="CATALINA_OPTS=-Xms256m -Xmx512m"
+          Environment="SPRING_DATASOURCE_DRUID_MASTER_URL=jdbc:mysql://localhost:3306/ry?useUnicode=true&characterEncoding=utf8&zeroDateTimeBehavior=convertToNull&useSSL=true&serverTimezone=GMT%%2B8"
+          ExecStart=/opt/tomcat/bin/catalina.sh run
+          SuccessExitStatus=143
+          Restart=on-failure
+
+          [Install]
+          WantedBy=multi-user.target
+        mode: "0644"
+      notify: 重启 Tomcat
+
+    - name: Tomcat 只监听本机
+      ansible.builtin.replace:
+        path: /opt/tomcat/conf/server.xml
+        regexp: '<Connector port="8080"'
+        replace: '<Connector address="127.0.0.1" port="8080"'
+      notify: 重启 Tomcat
+
+    - name: 启动Tomcat并设为开机自启
+      ansible.builtin.systemd:
+        name: tomcat
+        state: started
+        enabled: true
+        daemon_reload: true
+
+    - name: 创建若依上传目录
+      ansible.builtin.file:
+        path: /opt/ruoyi/uploadPath
+        state: directory
+        owner: tomcat
+        group: tomcat
+        mode: "0755"
+
+    - name: 删除 Tomcat 自带的示例应用
+      ansible.builtin.command:
+        cmd: rm -rf /opt/tomcat/webapps/ROOT /opt/tomcat/webapps/docs /opt/tomcat/webapps/examples /opt/tomcat/webapps/host-manager /opt/tomcat/webapps/manager
+        creates: /opt/tomcat/webapps/ROOT.war
+
+    - name: 上传若依war
+      ansible.builtin.copy:
+        src: /home/zheng/RuoYi/ruoyi-admin/target/ruoyi-admin.war
+        dest: /opt/tomcat/webapps/ROOT.war
+        owner: tomcat
+        group: tomcat
+        mode: "0644"
+      notify: 重启 Tomcat
+
+    - name: 安装nginx
+      ansible.builtin.apt:
+        name: nginx
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: 生成ECS私钥
+      community.crypto.openssl_privatekey:
+        path: /home/zheng/lab-ca/ecs.key
+        mode: "0600"
+      delegate_to: localhost
+
+    - name: 生成ECS证书申请
+      community.crypto.openssl_csr:
+        path: /home/zheng/lab-ca/ecs.csr
+        privatekey_path: /home/zheng/lab-ca/ecs.key
+        common_name: "{{ hostvars[inventory_hostname]['ansible_host'] }}"
+        subject_alt_name: "IP:{{ hostvars[inventory_hostname]['ansible_host'] }}"
+      delegate_to: localhost
+
+    - name: 用实验CA签发ECS证书
+      community.crypto.x509_certificate:
+        path: /home/zheng/lab-ca/ecs.crt
+        csr_path: /home/zheng/lab-ca/ecs.csr
+        provider: ownca
+        ownca_path: /home/zheng/lab-ca/ca.crt
+        ownca_privatekey_path: /home/zheng/lab-ca/ca.key
+        ownca_not_after: "+365d"
+      delegate_to: localhost
+
+    - name: 把ECS证书送到ECS
+      ansible.builtin.copy:
+        src: /home/zheng/lab-ca/ecs.crt
+        dest: /etc/ssl/certs/ruoyi-ecs.crt
+        owner: root
+        group: root
+        mode: "0644"
+      notify: 重载 Nginx
+
+    - name: 把ECS私钥送到ECS
+      ansible.builtin.copy:
+        src: /home/zheng/lab-ca/ecs.key
+        dest: /etc/ssl/private/ruoyi-ecs.key
+        owner: root
+        group: root
+        mode: "0600"
+      notify: 重载 Nginx
+
+    - name: 写入Nginx配置
+      ansible.builtin.copy:
+        dest: /etc/nginx/conf.d/ruoyi.conf
+        mode: "0644"
+        content: |
+          server {
+              listen 8443 ssl;
+              server_name _;
+
+              ssl_certificate     /etc/ssl/certs/ruoyi-ecs.crt;
+              ssl_certificate_key /etc/ssl/private/ruoyi-ecs.key;
+
+              client_max_body_size 10m;
+
+              location / {
+                  proxy_pass http://127.0.0.1:8080;
+                  proxy_set_header Host $host:$server_port;
+                  proxy_set_header X-Real-IP $remote_addr;
+                  proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+                  proxy_set_header X-Forwarded-Proto $scheme;
+              }
+          }
+      notify: 重载 Nginx
+
+    - name: 关闭Nginx自带的欢迎页
+      ansible.builtin.file:
+        path: /etc/nginx/sites-enabled/default
+        state: absent
+      notify: 重载 Nginx
+
+  handlers:
+    - name: 重启 Tomcat
+      ansible.builtin.systemd:
+        name: tomcat
+        state: restarted
+        daemon_reload: true
+
+    - name: 重载 Nginx
+      ansible.builtin.systemd:
+        name: nginx
+        state: reloaded

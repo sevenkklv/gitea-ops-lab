@@ -1,0 +1,2 @@
+# Ansible 敏感变量（只入库 secrets.example.yml）
+ansible/secrets.yml

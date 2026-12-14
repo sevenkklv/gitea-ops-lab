@@ -79,6 +79,20 @@ else
     FAILED=$((FAILED=FAILED+1))
 fi
 
+if systemctl is-active --quiet tomcat; then
+    log "OK tomcat 服务在运行"
+else
+    log "FAIL tomcat 服务不在运行"
+    FAILED=$((FAILED + 1))
+fi
+
+if [ "$(timeout 10 curl -s -o /dev/null -w "%{http_code}" --cacert /home/zheng/lab-ca/ca.crt https://192.168.249.10:8443/login)" = "200" ]; then
+    log "OK 若依 HTTPS 检查通过"
+else
+    log "FAIL 若依 HTTPS 检查失败"
+    FAILED=$((FAILED + 1))
+fi
+
 log "巡检结束，失败$FAILED 项"
 
 if [ "$FAILED" -gt 0 ]; then

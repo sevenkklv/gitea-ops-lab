@@ -1,0 +1,8 @@
+modules:
+  http_2xx:
+    prober: http
+    timeout: 5s
+    http:
+      tls_config:
+        # 容器内路径；VM-A 上是 /opt/monitoring/ca.crt（实验 CA 证书，仓库副本 certs/ca.crt）
+        ca_file: /etc/blackbox_exporter/ca.crt

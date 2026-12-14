@@ -1,6 +1,6 @@
 # 05-3｜备份脚本 + cron + 保留
 
-- 日期：2026-10-27 至 2026-11-07（北京时间）；日志与文件夹名均为 UTC（两台 VM 时区 `Etc/UTC`）
+- 日志与文件夹名均为 UTC（两台 VM 时区 `Etc/UTC`）
 - 环境：VM-A `gitea-app-01`（192.168.249.10）：Compose 项目 `gitea`（Gitea 28.1.0、Redis 8.10.2）、Nginx 1.28.3；VM-B `gitea-db-01`（192.168.249.20）：MySQL 8.4.11
 - “已确认”表示实际操作并核对了结果；带输出的证据来自终端截图
 
@@ -81,8 +81,8 @@ tar: Removing leading `/' from hard link targets
 
 两次真实失败（均为编写错误，非刻意演练）：
 
-1. **tar 输出路径写成相对路径**（2026-10-28）：脚本已 `cd /opt/gitea`，包被建在 `/opt/gitea/gitea-files.tar.gz`，而该目录本身在打包范围内，tar 报 `file changed as we read it` 并以失败退出。日志记录“打包文件失败”，`fail` 自动启动 Gitea（`docker ps` 为 `Up About a minute`）。修正为 `"$BACKUP_DIR/gitea-files.tar.gz"`，并删除误建的包（内含密钥）
-2. **加 timeout 时命令名重复**（2026-11-06 10:38 手动、10:48 cron）：`mysqldump` 被多写一次，第二个被当成库名，报 `1044: Access denied for user 'gitea'@'192.168.249.10' to database 'mysqldump'`（授权层）。日志记录“导出数据库失败”，随后 `Container gitea Started`。整行重写后恢复
+1. **tar 输出路径写成相对路径**：脚本已 `cd /opt/gitea`，包被建在 `/opt/gitea/gitea-files.tar.gz`，而该目录本身在打包范围内，tar 报 `file changed as we read it` 并以失败退出。日志记录“打包文件失败”，`fail` 自动启动 Gitea（`docker ps` 为 `Up About a minute`）。修正为 `"$BACKUP_DIR/gitea-files.tar.gz"`，并删除误建的包（内含密钥）
+2. **加 timeout 时命令名重复**（手动与 cron 各出现一次）：`mysqldump` 被多写一次，第二个被当成库名，报 `1044: Access denied for user 'gitea'@'192.168.249.10' to database 'mysqldump'`（授权层）。日志记录“导出数据库失败”，随后 `Container gitea Started`。整行重写后恢复
 
 对照 05-1：第一次 tar 漏 sudo 失败时没有被发现；本单元每一步都检查退出码，两次失败都当场写入日志，且服务没有停留在停止状态。
 

@@ -1,5 +1,5 @@
 #!/bin/bash
-# 用来备份gitea
+# 用来备份 gitea 和若依
 
 set -u
 
@@ -41,6 +41,15 @@ timeout 600  tar -czf "$BACKUP_DIR/gitea-files.tar.gz" /opt/gitea /etc/nginx/sit
 log "打包文件成功"
 
 docker compose start gitea || { log "启动 Gitea 失败"; exit 1; }
+
+# 若依：不停 Tomcat，库用 --single-transaction 保证一致
+source /etc/ruoyi-backup.env || { log "读取 ruoyi-backup.env 失败"; exit 1; }
+
+timeout 600 mysqldump -h 192.168.249.20 -u ruoyi -p"$RUOYI_DB_PASSWD" --single-transaction --no-tablespaces --databases ry > "$BACKUP_DIR/ruoyi-db.sql" || { log "导出若依数据库失败"; exit 1; }
+log "若依数据库导出成功"
+
+timeout 600 tar -czf "$BACKUP_DIR/ruoyi-files.tar.gz" /opt/ruoyi/uploadPath || { log "打包若依上传文件失败"; exit 1; }
+log "若依上传文件打包成功"
 
 log "备份完成"
 for OLD in $(ls -1 "$BACKUP_ROOT" | head -n -"$KEEP"); do
